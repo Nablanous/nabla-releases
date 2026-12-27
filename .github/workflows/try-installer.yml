@@ -1,5 +1,6 @@
-# Installs Nabla on a clean Windows, starts it and removes it again: as a new installation, over the release before it,
-# and in a folder with a Korean name. Started by hand before a release goes out - its draft counts too - or after.
+# Installs Nabla on a clean Windows, starts it and removes it again: as a new installation and over the release before it, in an
+# ordinary account and with administrator rights, in an account and in a folder with a Korean name.
+# Started by hand before a release goes out - its draft counts too - or after.
 name: Try the installer
 
 on:
@@ -10,9 +11,13 @@ on:
         required: true
         type: string
       before:
-        description: The release to update from, such as 0.7.4
-        required: true
+        description: The release to update from, such as 0.7.4; empty for a test build
+        required: false
         type: string
+      test_build:
+        description: The version is that of a "Nabla Test" installer in a draft
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -26,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        how: [new, update, korean-folder]
+        how: ${{ fromJSON(inputs.before != '' && '["person", "update", "administrator", "administrator-update", "korean-folder"]' || '["person", "administrator", "korean-folder"]') }}
     steps:
       - name: Get the installers
         shell: pwsh
@@ -37,10 +42,10 @@ jobs:
           BEFORE: ${{ inputs.before }}
           HOW: ${{ matrix.how }}
         run: |
-          foreach ($one in @($env:VERSION) + @($(if ($env:HOW -eq 'update') { $env:BEFORE }))) {
+          foreach ($one in @($env:VERSION) + @($(if ($env:HOW -like '*update') { $env:BEFORE }))) {
             if (-not $one) { continue }
             if ($one -notmatch '^\d+\.\d+\.\d+$') { throw "not a version: $one" }
-            gh release download "v$one" -p nabla-windows-setup.exe -D "$env:RUNNER_TEMP\$one"
+            gh release download "v$one" -p "*nabla-windows-setup.exe" -D "$env:RUNNER_TEMP\$one"
             if ($LASTEXITCODE) { exit 1 }
             Get-Item "$env:RUNNER_TEMP\$one\*.exe" | ForEach-Object { "$($_.Length) bytes, $((Get-FileHash $_).Hash)" }
           }
@@ -53,9 +58,16 @@ jobs:
           VERSION: ${{ inputs.version }}
           BEFORE: ${{ inputs.before }}
           HOW: ${{ matrix.how }}
+          TEST_BUILD: ${{ inputs.test_build }}
         run: |
-          $more = switch ($env:HOW) { 'update' { @{ Before = $env:BEFORE } } 'korean-folder' { @{ Folder = 'C:\내 프로그램\nabla' } } default { @{} } }
-          ./.github/scripts/try-installer.ps1 -Version $env:VERSION -Pictures "$env:RUNNER_TEMP\pictures" @more
+          $more = switch ($env:HOW) {
+            'person' { @{ Person = '김하나' } }
+            'update' { @{ Person = '김하나'; Before = $env:BEFORE } }
+            'administrator' { @{} }
+            'administrator-update' { @{ Before = $env:BEFORE } }
+            'korean-folder' { @{ Folder = 'C:\내 프로그램\nabla' } }
+          }
+          ./.github/scripts/try-installer.ps1 -Version $env:VERSION -Pictures "$env:RUNNER_TEMP\pictures" -TestBuild:($env:TEST_BUILD -eq 'true') @more
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
