@@ -1,0 +1,65 @@
+# Installs Nabla on a clean Windows, starts it and removes it again: as a new installation, over the release before it,
+# and in a folder with a Korean name. Started by hand before a release goes out - its draft counts too - or after.
+name: Try the installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to try, such as 0.7.5
+        required: true
+        type: string
+      before:
+        description: The release to update from, such as 0.7.4
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  try:
+    name: ${{ matrix.how }}
+    runs-on: windows-2025
+    timeout-minutes: 25
+    permissions:
+      contents: write # only so that the first step can see a draft; no other step gets the token
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [new, update, korean-folder]
+    steps:
+      - name: Get the installers
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          BEFORE: ${{ inputs.before }}
+          HOW: ${{ matrix.how }}
+        run: |
+          foreach ($one in @($env:VERSION) + @($(if ($env:HOW -eq 'update') { $env:BEFORE }))) {
+            if (-not $one) { continue }
+            if ($one -notmatch '^\d+\.\d+\.\d+$') { throw "not a version: $one" }
+            gh release download "v$one" -p nabla-windows-setup.exe -D "$env:RUNNER_TEMP\$one"
+            if ($LASTEXITCODE) { exit 1 }
+            Get-Item "$env:RUNNER_TEMP\$one\*.exe" | ForEach-Object { "$($_.Length) bytes, $((Get-FileHash $_).Hash)" }
+          }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Try it
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+          BEFORE: ${{ inputs.before }}
+          HOW: ${{ matrix.how }}
+        run: |
+          $more = switch ($env:HOW) { 'update' { @{ Before = $env:BEFORE } } 'korean-folder' { @{ Folder = 'C:\내 프로그램\nabla' } } default { @{} } }
+          ./.github/scripts/try-installer.ps1 -Version $env:VERSION -Pictures "$env:RUNNER_TEMP\pictures" @more
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.how }}
+          path: ${{ runner.temp }}/pictures
+          retention-days: 3
+          if-no-files-found: ignore
