@@ -36,8 +36,9 @@ if ($Person) {
   $run = Start-Process (Get-Process -Id $PID).Path -ArgumentList $words -Credential $who -LoadUserProfile -WorkingDirectory $shared `
     -RedirectStandardOutput $said -RedirectStandardError "$said.errors" -PassThru
   $null = $run.Handle          # without this the exit code is lost
-  $run.WaitForExit()
+  $ended = $run.WaitForExit(20 * 60 * 1000)          # earlier than the job's own limit, which would leave nothing to read
   Get-Content $said, "$said.errors" -Encoding utf8
+  if (-not $ended) { Write-Host 'BAD it did not come to an end in 20 minutes'; exit 1 }
   exit $run.ExitCode
 }
 
@@ -81,7 +82,10 @@ function Install([string] $of, [string[]] $words) {
   $file = Join-Path $Installers "$of\$name-windows-setup.exe"
   if ($Folder) { $words += "/D=$Folder" }          # NSIS takes the rest of the line as the folder, so it is last and has no quotes
   $clock = [Diagnostics.Stopwatch]::StartNew()
-  $done = Start-Process -FilePath $file -ArgumentList $words -Wait -PassThru
+  # Not -Wait: that waits for everything the installer starts, and after an update that can be the app itself.
+  $done = Start-Process -FilePath $file -ArgumentList $words -PassThru
+  $null = $done.Handle
+  $done.WaitForExit()
   Say ($done.ExitCode -eq 0) ("the installer of {0} ended with {1} after {2:n1} s" -f $of, $done.ExitCode, $clock.Elapsed.TotalSeconds)
 }
 
@@ -176,7 +180,7 @@ try {
   Say (Test-Path $data) "the person's data stayed"
 } finally {
   if ($script:bad) {
-    foreach ($log in 'desktop.log', 'backend.log') {
+    foreach ($log in 'desktop.log', 'backend.log', 'engine.log') {
       $file = Join-Path $data "logs\$log"
       if (Test-Path $file) { Write-Host "--- the end of $log"; Get-Content $file -Tail 40 }
     }
