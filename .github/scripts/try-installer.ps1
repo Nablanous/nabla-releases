@@ -41,14 +41,14 @@ if ($Person) {
   exit $run.ExitCode
 }
 
-# A process that was started for another account can still carry the environment of the one that started it.
+# A process that was started for another account carries the environment of the one that started it, and by it Windows finds the folders.
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
-foreach ($one in @('USERPROFILE', 'UserProfile'), @('LOCALAPPDATA', 'LocalApplicationData'), @('APPDATA', 'ApplicationData')) {
-  $right = [Environment]::GetFolderPath($one[1])
-  if ($right -and [Environment]::GetEnvironmentVariable($one[0]) -ne $right) { [Environment]::SetEnvironmentVariable($one[0], $right); $moved = $true }
-}
-if ($moved) { $env:USERNAME = [Environment]::UserName; $env:HOMEPATH = $env:USERPROFILE.Substring(2); $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp' }
 $me = [Security.Principal.WindowsIdentity]::GetCurrent()
+$mine = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($me.User.Value)").ProfileImagePath
+if ($mine -and $env:USERPROFILE -ne $mine) {
+  $env:USERPROFILE = $mine; $env:HOMEDRIVE = $mine.Substring(0, 2); $env:HOMEPATH = $mine.Substring(2); $env:USERNAME = $me.Name.Split('\')[-1]
+  $env:LOCALAPPDATA = "$mine\AppData\Local"; $env:APPDATA = "$mine\AppData\Roaming"; $env:TEMP = $env:TMP = "$mine\AppData\Local\Temp"
+}
 $admin = ([Security.Principal.WindowsPrincipal] $me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
 $script:bad = 0
